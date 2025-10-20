@@ -1,0 +1,19 @@
+[package]
+name = "lean-runtime"
+version = "0.1.0"
+edition = "2021"
+description = "Pure Rust runtime for Lean 4 code generation"
+license = "Apache-2.0"
+repository = "https://github.com/leanprover/lean4"
+
+[dependencies]
+num-bigint = "0.4"
+num-traits = "0.2"
+parking_lot = "0.12"  # More efficient than std::sync::Mutex
+
+[dev-dependencies]
+criterion = "0.5"  # For benchmarking
+
+[lib]
+name = "lean_runtime"
+path = "src/lib.rs"
