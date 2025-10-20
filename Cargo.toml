@@ -2,6 +2,7 @@
 members = [
     "runtime/lean-runtime",
     "runtime/lean-integration-tests",
+    "runtime/lean-codegen",
 ]
 resolver = "2"
 
