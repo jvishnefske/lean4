@@ -23,6 +23,7 @@ public import Lean.Compiler.IR.EmitUtil
 public import Lean.Compiler.IR.NormIds
 public import Lean.Compiler.IR.SimpCase
 public import Lean.Compiler.IR.Boxing
+public import Lean.Compiler.IR.CompilerM
 
 public section
 
@@ -429,6 +430,138 @@ def generateRust (env : Environment) (modName : Name) (decls : Array Decl) :
   match runEmitRust env modName decls with
   | .error msg => throw (IO.userError msg)
   | .ok code => pure code
+
+-- ============================================================================
+-- JSON IR Export for lean-codegen Integration
+-- ============================================================================
+
+/-- Convert IRType to JSON string -/
+def irTypeToJson : IRType → String
+  | IRType.float      => "{ \"type\": \"float\" }"
+  | IRType.float32    => "{ \"type\": \"float\" }"
+  | IRType.uint8      => "{ \"type\": \"uint8\" }"
+  | IRType.uint16     => "{ \"type\": \"uint16\" }"
+  | IRType.uint32     => "{ \"type\": \"uint32\" }"
+  | IRType.uint64     => "{ \"type\": \"uint64\" }"
+  | IRType.usize      => "{ \"type\": \"usize\" }"
+  | IRType.object     => "{ \"type\": \"object\" }"
+  | IRType.tagged     => "{ \"type\": \"object\" }"
+  | IRType.tobject    => "{ \"type\": \"object\" }"
+  | IRType.erased     => "{ \"type\": \"irrelevant\" }"
+  | _                 => "{ \"type\": \"object\" }"
+
+/-- Convert LitValue to JSON string -/
+def litValueToJson : LitValue → String
+  | LitValue.nat n    => s!"{{ \"type\": \"nat\", \"value\": \"{n}\" }}"
+  | LitValue.int i    => s!"{{ \"type\": \"int\", \"value\": {i} }}"
+  | LitValue.string s => s!"{{ \"type\": \"str\", \"value\": \"{s}\" }}"
+  | LitValue.float f  => s!"{{ \"type\": \"nat\", \"value\": \"{f}\" }}"
+  | _                 => "{ \"type\": \"nat\", \"value\": \"0\" }"
+
+/-- Convert Arg to JSON string -/
+def argToJson : Arg → String
+  | .var x   => s!"\"{x}\""
+  | .erased  => "\"_erased\""
+
+/-- Convert Expr to JSON string -/
+partial def exprToJson (e : Expr) : String :=
+  match e with
+  | Expr.var x =>
+      s!"{{ \"type\": \"var\", \"name\": \"{x}\" }}"
+  | Expr.lit v =>
+      s!"{{ \"type\": \"lit\", \"value\": {litValueToJson v} }}"
+  | Expr.ctor cidx args =>
+      let argsJson := String.intercalate ", " (args.toList.map argToJson)
+      s!"{{ \"type\": \"ctor\", \"ctor_idx\": {cidx.2}, \"fields\": [{argsJson}] }}"
+  | Expr.proj _cidx fieldIdx x =>
+      s!"{{ \"type\": \"proj\", \"ctor_idx\": 0, \"field_idx\": {fieldIdx}, \"var\": \"{x}\" }}"
+  | Expr.app f args =>
+      let argsJson := String.intercalate ", " (args.toList.map argToJson)
+      s!"{{ \"type\": \"app\", \"func\": \"{f}\", \"args\": [{argsJson}] }}"
+  | Expr.pap f args =>
+      let argsJson := String.intercalate ", " (args.toList.map argToJson)
+      s!"{{ \"type\": \"pap\", \"func\": \"{f}\", \"args\": [{argsJson}] }}"
+  | Expr.reset n x =>
+      s!"{{ \"type\": \"reset\", \"count\": {n}, \"var\": \"{x}\" }}"
+  | Expr.reuse x cidx _u ys =>
+      let fieldsJson := String.intercalate ", " (ys.toList.map argToJson)
+      s!"{{ \"type\": \"reuse\", \"var\": \"{x}\", \"ctor_idx\": {cidx.2}, \"update_count\": 0, \"fields\": [{fieldsJson}] }}"
+  | Expr.box x =>
+      s!"{{ \"type\": \"box\", \"var\": \"{x}\" }}"
+  | Expr.unbox x =>
+      s!"{{ \"type\": \"unbox\", \"var\": \"{x}\" }}"
+  | _ =>
+      "{ \"type\": \"lit\", \"value\": { \"type\": \"nat\", \"value\": \"0\" } }"
+
+/-- Convert FnBody to JSON string -/
+partial def fnBodyToJson (body : FnBody) : String :=
+  match body with
+  | FnBody.var x =>
+      s!"{{ \"type\": \"ret\", \"var\": \"{x}\" }}"
+  | FnBody.let x e bodyNext =>
+      s!"{{ \"type\": \"let\", \"var\": \"{x}\", \"expr\": {exprToJson e}, \"body\": {fnBodyToJson bodyNext} }}"
+  | FnBody.ret x =>
+      s!"{{ \"type\": \"ret\", \"var\": \"{x}\" }}"
+  | FnBody.unreachable =>
+      "{ \"type\": \"ret\", \"var\": \"_unit\" }"
+  | FnBody.case x cases =>
+      let casesJson := String.intercalate ", " (cases.toList.map fnBodyToJson)
+      s!"{{ \"type\": \"case\", \"scrutinee\": \"{x}\", \"cases\": [{casesJson}] }}"
+  | FnBody.jmp label args =>
+      let argsJson := String.intercalate ", " (args.toList.map argToJson)
+      s!"{{ \"type\": \"jmp\", \"label\": \"{label}\", \"args\": [{argsJson}] }}"
+  | _ =>
+      "{ \"type\": \"ret\", \"var\": \"_unit\" }"
+
+/-- Convert Param to JSON string -/
+def paramToJson (p : Param) : M String := do
+  pure s!"{{ \"name\": \"{p.name}\", \"param_type\": {irTypeToJson p.ty}, \"borrowed\": {p.borrow} }}"
+
+/-- Convert Decl to JSON string -/
+def declToJson (decl : Decl) : M String := do
+  match decl.body with
+  | .fun funBody =>
+      let name ← toRustName decl.name
+      let paramsJson ← (decl.params.toList.map paramToJson).mapM id
+      let paramsStr := String.intercalate ", " paramsJson
+      let bodyJson := fnBodyToJson funBody
+      let retTypeJson := irTypeToJson decl.resultType
+      pure s!"{{ \"type\": \"fn\", \"name\": \"{name}\", \"params\": [{paramsStr}], \"return_type\": {retTypeJson}, \"body\": {bodyJson} }}"
+  | _ =>
+      pure "{ \"type\": \"extern\", \"name\": \"unknown\", \"params\": [], \"return_type\": { \"type\": \"object\" } }"
+
+/-- Generate complete JSON IR for all declarations -/
+def emitJsonIR (decls : Array Decl) : M String := do
+  let modName ← getModName
+  let declsJson ← (decls.toList.map declToJson).mapM id
+  let declsStr := String.intercalate ", " declsJson
+  pure s!"{{
+  \"module_name\": \"{modName}\",
+  \"imports\": [],
+  \"declarations\": [{declsStr}]
+}}"
+
+/-- Run the JSON IR generator and produce JSON string -/
+def runEmitJsonIR (env : Environment) (modName : Name) (decls : Array Decl) :
+    Except String String := do
+  let ctx : Context := {
+    env := env
+    modName := modName
+  }
+  let (json, _) ← (emitJsonIR decls).run ctx "" |>.run ""
+  return json
+
+/-- Main entry point for JSON IR export -/
+def generateJsonIR (env : Environment) (modName : Name) (decls : Array Decl) :
+    IO String := do
+  match runEmitJsonIR env modName decls with
+  | .error msg => throw (IO.userError msg)
+  | .ok json => pure json
+
+/-- Emit JSON IR for all declarations in the environment -/
+def emitJsonIR (env : Environment) (modName : Name) : IO String := do
+  let decls := CompilerM.getDecls env |>.toArray
+  generateJsonIR env modName decls
 
 end Lean.IR.EmitRust
 

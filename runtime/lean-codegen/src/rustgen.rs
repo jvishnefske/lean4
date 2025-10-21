@@ -281,12 +281,22 @@ impl RustCodeGenerator {
     fn type_to_rust(&self, ty: &IRType) -> String {
         match ty {
             IRType::Object => "LeanValue".to_string(),
+            // Unsigned integers
             IRType::UInt8 => "u8".to_string(),
             IRType::UInt16 => "u16".to_string(),
             IRType::UInt32 => "u32".to_string(),
             IRType::UInt64 => "u64".to_string(),
             IRType::USize => "usize".to_string(),
+            // Signed integers
+            IRType::Int8 => "i8".to_string(),
+            IRType::Int16 => "i16".to_string(),
+            IRType::Int32 => "i32".to_string(),
+            IRType::Int64 => "i64".to_string(),
+            IRType::ISize => "isize".to_string(),
+            // Floating point
             IRType::Float => "f64".to_string(),
+            IRType::Float32 => "f32".to_string(),
+            IRType::Float64 => "f64".to_string(),
             IRType::Irrelevant => "()".to_string(),
         }
     }

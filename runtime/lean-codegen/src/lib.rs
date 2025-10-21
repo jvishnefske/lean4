@@ -153,17 +153,43 @@ impl CodeGenerator {
     }
 
     /// Compile a Lean file to IR (JSON format)
-    fn compile_to_ir(&self, _lean_file: &Path) -> Result<LeanIR> {
-        // TODO: This needs to invoke lean with the Rust backend option
-        // For now, we'll create a placeholder implementation
+    fn compile_to_ir(&self, lean_file: &Path) -> Result<LeanIR> {
+        // Create a temporary file for JSON IR output
+        let temp_ir = std::env::temp_dir().join(format!("lean_ir_{}.json", std::process::id()));
 
-        // The actual command would be something like:
-        // lean --emit-ir=json <file>
-        // But since this isn't implemented yet, we'll return an error
+        // Invoke Lean compiler to generate JSON IR
+        // Note: This requires the Lean compiler to support --emit-ir=json flag
+        // and have the generateJsonIR function wired into the compiler pipeline
+        let output = Command::new(&self.lean_path)
+            .arg("--emit-ir=json")
+            .arg(lean_file)
+            .arg("-o")
+            .arg(&temp_ir)
+            .output()
+            .map_err(|e| CodegenError::LeanCompilationFailed(e.to_string()))?;
 
-        Err(CodegenError::CodeGenerationFailed(
-            "IR extraction not yet implemented. EmitRust.lean needs to support IR JSON export.".to_string()
-        ))
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            // Clean up temp file
+            let _ = std::fs::remove_file(&temp_ir);
+            return Err(CodegenError::LeanCompilationFailed(format!(
+                "Lean compilation failed: {}",
+                stderr
+            )));
+        }
+
+        // Read the generated JSON IR
+        let json_content = std::fs::read_to_string(&temp_ir)
+            .map_err(|e| CodegenError::IRParsingFailed(e.to_string()))?;
+
+        // Clean up temp file
+        let _ = std::fs::remove_file(&temp_ir);
+
+        // Parse JSON IR
+        let ir: LeanIR = serde_json::from_str(&json_content)
+            .map_err(|e| CodegenError::IRParsingFailed(format!("JSON parse error: {}", e)))?;
+
+        Ok(ir)
     }
 
     /// Generate Rust code from IR

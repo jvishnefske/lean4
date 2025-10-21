@@ -205,6 +205,7 @@ static struct option g_long_options[] = {
     {"timeout",      optional_argument, 0, 'T'},
     {"c",            optional_argument, 0, 'c'},
     {"bc",           optional_argument, 0, 'b'},
+    {"emit-ir",      required_argument, 0, 'Z'},
     {"features",     optional_argument, 0, 'f'},
     {"exitOnPanic",  no_argument,       0, 'e'},
 #if defined(LEAN_MULTI_THREAD)
@@ -289,6 +290,7 @@ extern "C" obj_res lean_shell_main(
     obj_arg  ilean_filename,
     obj_arg  c_filename,
     obj_arg  bc_filename,
+    obj_arg  jsonir_filename,
     uint8    json_output,
     obj_arg  error_kinds,
     uint8    print_stats,
@@ -313,6 +315,7 @@ uint32 run_shell_main(
     optional<std::string> const & ilean_file_name,
     optional<std::string> const & c_file_name,
     optional<std::string> const & bc_file_name,
+    optional<std::string> const & jsonir_file_name,
     bool json_output,
     array_ref<name> const & error_kinds,
     bool print_stats,
@@ -339,6 +342,7 @@ uint32 run_shell_main(
         ilean_file_name ? mk_option_some(mk_string(*ilean_file_name)) : mk_option_none(),
         c_file_name ? mk_option_some(mk_string(*c_file_name)) : mk_option_none(),
         bc_file_name ? mk_option_some(mk_string(*bc_file_name)) : mk_option_none(),
+        jsonir_file_name ? mk_option_some(mk_string(*jsonir_file_name)) : mk_option_none(),
         json_output,
         error_kinds.to_obj_arg(),
         print_stats,
@@ -442,6 +446,7 @@ extern "C" LEAN_EXPORT int lean_main(int argc, char ** argv) {
     options opts = get_default_options();
     optional<std::string> c_output;
     optional<std::string> llvm_output;
+    optional<std::string> jsonir_output;
     optional<std::string> root_dir;
     buffer<string_ref> forwarded_args;
     buffer<name> error_kinds;
@@ -482,6 +487,10 @@ extern "C" LEAN_EXPORT int lean_main(int argc, char ** argv) {
             case 'b':
                 check_optarg("bc");
                 llvm_output = optarg;
+                break;
+            case 'Z':
+                check_optarg("emit-ir");
+                jsonir_output = optarg;
                 break;
             case 's':
                 lean::lthread::set_thread_stack_size(
@@ -597,7 +606,7 @@ extern "C" LEAN_EXPORT int lean_main(int argc, char ** argv) {
             forwarded_args, run_server, print_prefix, print_libdir,
             use_stdin, only_deps, only_src_deps, deps_json,
             opts, trust_lvl, root_dir, setup_fn,
-            olean_fn, ilean_fn, c_output, llvm_output,
+            olean_fn, ilean_fn, c_output, llvm_output, jsonir_output,
             json_output, error_kinds, stats, run
         );
     } catch (lean::throwable & ex) {

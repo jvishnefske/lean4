@@ -11,6 +11,7 @@ import Lean.Elab.ParseImportsFast
 import Lean.Server.Watchdog
 import Lean.Server.FileWorker
 import Lean.Compiler.IR.EmitC
+import Lean.Compiler.IR.EmitRust
 
 /-  Lean companion to  `shell.cpp` -/
 
@@ -128,6 +129,7 @@ def displayHelp (useStderr : Bool) : IO Unit := do
   out.putStrLn    "  -i, --i=iname          create ilean file"
   out.putStrLn    "  -c, --c=fname          name of the C output file"
   out.putStrLn    "  -b, --bc=fname         name of the LLVM bitcode file"
+  out.putStrLn    "      --emit-ir=json     emit IR as JSON to specified file"
   out.putStrLn    "      --stdin            take input from stdin"
   out.putStrLn    "      --root=dir         set package root directory from which the module name\n"
   out.putStrLn    "                         of the input file is calculated\n"
@@ -189,6 +191,7 @@ def shellMain
     (ileanFileName? : Option System.FilePath := none)
     (cFileName? : Option System.FilePath := none)
     (bcFileName? : Option System.FilePath := none)
+    (jsonIRFileName? : Option System.FilePath := none)
     (jsonOutput : Bool := false)
     (errorOnKinds : Array Name := #[])
     (printStats : Bool := false)
@@ -292,6 +295,13 @@ def shellMain
       initLLVM
       profileitIO "LLVM code generation" opts do
         emitLLVM env mainModuleName bc
+    if let some jsonIR := jsonIRFileName? then
+      let .ok out ← IO.FS.Handle.mk jsonIR .write |>.toBaseIO
+        | IO.eprintln s!"failed to create '{jsonIR}'"
+          return 1
+      profileitIO "JSON IR generation" opts do
+        let jsonStr ← IR.EmitRust.emitJsonIR env mainModuleName
+        out.write jsonStr.toUTF8
   displayCumulativeProfilingTimes
   if Internal.hasAddressSanitizer () then
     return if env?.isSome then 0 else 1
