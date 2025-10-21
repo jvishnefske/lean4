@@ -22,7 +22,7 @@ use std::io::Write;
 
 mod ir;
 mod rustgen;
-mod formatter;
+pub mod formatter;
 
 pub use ir::{LeanIR, IRDecl, IRExpr, IRFnBody, IRType, IRParam, LitValue};
 pub use rustgen::RustCodeGenerator;

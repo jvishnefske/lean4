@@ -13,6 +13,7 @@ use walkdir::WalkDir;
 struct Lakefile {
     name: String,
     #[serde(rename = "defaultTargets", default)]
+    #[allow(dead_code)] // Part of lakefile schema, may be used in future
     default_targets: Vec<String>,
     #[serde(rename = "lean_lib", default)]
     lean_libs: Vec<LeanLib>,
@@ -31,6 +32,7 @@ struct LeanLib {
 
 #[derive(Debug, Deserialize)]
 struct LeanExe {
+    #[allow(dead_code)] // Part of lakefile schema, may be used in future
     name: String,
     root: String,
 }
